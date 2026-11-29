@@ -91,7 +91,7 @@ export const greeting = {
     "Спасибо, что ты у меня есть.",
     "Я тебя очень-очень люблю!"
   ],
-  "photoPath": "./images/mom-photo.jpg",
+  "photoPath": "./images/mom-photo.jpg?v=0375",
   "musicPath": "./audio/soundtack.mp3",
   "showPetals": true,
   "enableMusic": true
