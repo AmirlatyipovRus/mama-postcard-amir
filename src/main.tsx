@@ -19,16 +19,62 @@ function restore():{stage:Stage,read:string[]}{
 }
 function duration(ms:number){return matchMedia('(prefers-reduced-motion:reduce)').matches?10:ms}
 function useMusic(){
- const player=useRef<HTMLAudioElement|null>(null), frame=useRef(0), optedOut=useRef(false)
- const [playing,setPlaying]=useState(false),[available,setAvailable]=useState(g.enableMusic)
- useEffect(()=>()=>{cancelAnimationFrame(frame.current);player.current?.pause()},[])
- async function start(){if(!available||optedOut.current)return
- const p=player.current??new Audio(g.musicPath);player.current=p;p.loop=true;p.volume=.01
- try{await p.play();setPlaying(true);const begin=performance.now();cancelAnimationFrame(frame.current)
- function fade(now:number){p.volume=Math.min(.28,.01+(now-begin)/3000);if(p.volume<.28)frame.current=requestAnimationFrame(fade)}frame.current=requestAnimationFrame(fade)
- }catch{if(p.error)setAvailable(false);setPlaying(false)}}
- function stop(){cancelAnimationFrame(frame.current);player.current?.pause();setPlaying(false)}
- return {playing,available,start,stop,toggle(){optedOut.current=playing;if(playing)stop();else void start()}}
+ const [enabled, setEnabled] = useState(g.enableMusic)
+ const [available, setAvailable] = useState(g.enableMusic)
+ const player = useRef<HTMLAudioElement | null>(null)
+ const wantsMusic = useRef(g.enableMusic)
+
+ function start() {
+  const audio = player.current
+  if (audio && wantsMusic.current && audio.paused) {
+   // A browser can decline autoplay until the first user gesture.
+   void audio.play().catch(() => {})
+  }
+ }
+
+ useEffect(() => {
+  if (!g.enableMusic) return
+  const audio = new Audio(g.musicPath)
+  player.current = audio
+  audio.loop = true
+  audio.volume = 0.01
+  let frame = 0
+  audio.onplaying = () => {
+   cancelAnimationFrame(frame)
+   const begin = performance.now()
+   function fade(now: number) {
+    const fraction = Math.min(1, (now - begin) / 750)
+    audio.volume = 0.01 + 0.27 * fraction
+    if (fraction < 1) frame = requestAnimationFrame(fade)
+   }
+   frame = requestAnimationFrame(fade)
+  }
+  audio.onerror = () => { wantsMusic.current = false; setAvailable(false) }
+  function onGesture(event: Event) {
+   if (event.target instanceof Element && event.target.closest('.sound')) return
+   start()
+  }
+  document.addEventListener('click', onGesture, true)
+  document.addEventListener('keydown', onGesture, true)
+  start()
+  return () => {
+   document.removeEventListener('click', onGesture, true)
+   document.removeEventListener('keydown', onGesture, true)
+   cancelAnimationFrame(frame)
+   audio.onplaying = null
+   audio.onerror = null
+   audio.pause()
+   player.current = null
+  }
+ }, [])
+
+ function toggle() {
+  wantsMusic.current = !wantsMusic.current
+  setEnabled(wantsMusic.current)
+  if (wantsMusic.current) start()
+  else player.current?.pause()
+ }
+ return {enabled, available, toggle}
 }
 function App(){
  const [initial]=useState(restore),[stage,S]=useState<Stage>(initial.stage),[read,R]=useState(initial.read)
@@ -41,13 +87,13 @@ function App(){
  useEffect(()=>{if(stage!=='intro')heading.current?.focus({preventScroll:true})},[stage])
  function later(fn:()=>void,ms:number){clearTimeout(timer.current);timer.current=window.setTimeout(fn,duration(ms))}
  function close(){if(closing)return;C(true);later(()=>{dialog.current?.close();N(null);C(false);trigger.current?.focus()},330)}
- function reset(){music.stop();R([]);S('intro');window.scrollTo(0,0)}
+ function reset(){R([]);S('intro');window.scrollTo(0,0)}
  const grid=stage==='notes'||stage==='openingEnvelope'
  return <main className={'scene '+stage}>
- <header><span className="postmark"><Icon kind="mail"/> Семейная почта</span>{music.available&&<button className="sound" aria-label={music.playing?'Выключить музыку':'Включить музыку'} aria-pressed={music.playing} onClick={music.toggle}><Icon kind={music.playing?'sound':'mute'}/></button>}</header>
+ <header><span className="postmark"><Icon kind="mail"/> Семейная почта</span>{music.available&&<button className="sound" aria-label={music.enabled?'Выключить музыку':'Включить музыку'} aria-pressed={music.enabled} onClick={music.toggle}><Icon kind={music.enabled?'sound':'mute'}/></button>}</header>
  {g.showPetals&&<div className="petals" aria-hidden="true">{Array.from({length:8},(_,i)=><i key={i} style={{left:(i*13+2)+'%',animationDelay:-i*2.7+'s',animationDuration:14+i+'s'}}/>)}</div>}
  <Decor/>
- {stage==='intro'?<section className={'introSheet paper '+(leaving?'leaving':'')}><span className="tape"/><div className="stamp" aria-hidden="true"><img src="./art/floral.svg" alt=""/></div><div className="date">День матери</div><h1>{g.introTitle}</h1><div className="divider"><span>♡</span></div><ul>{g.introDescription.map((t,i)=><li key={t}><span className={'icon i'+i}><Icon kind={['mail','notes','heart'][i]}/></span>{t}</li>)}</ul><div className="introAction"><button className="primary" disabled={leaving} onClick={()=>{L(true);void music.start();later(()=>{S('closedEnvelope');L(false)},680)}}>Начать <Icon kind="arrow"/></button>{music.available&&<small><Icon kind="music"/> Лучше смотреть со звуком</small>}</div></section>
+ {stage==='intro'?<section className={'introSheet paper '+(leaving?'leaving':'')}><span className="tape"/><div className="stamp" aria-hidden="true"><img src="./art/floral.svg" alt=""/></div><div className="date">День матери</div><h1>{g.introTitle}</h1><div className="divider"><span>♡</span></div><ul>{g.introDescription.map((t,i)=><li key={t}><span className={'icon i'+i}><Icon kind={['mail','notes','heart'][i]}/></span>{t}</li>)}</ul><div className="introAction"><button className="primary" disabled={leaving} onClick={()=>{L(true);later(()=>{S('closedEnvelope');L(false)},680)}}>Начать <Icon kind="arrow"/></button>{music.available&&<small><Icon kind="music"/> Лучше смотреть со звуком</small>}</div></section>
  :stage==='closedEnvelope'||grid?<section className="story"><h1 ref={heading} tabIndex={-1}>{stage==='closedEnvelope'?g.recipientName+', тебе письмо':all?'А теперь — самое главное…':'Записки для тебя'}</h1><p>{stage==='closedEnvelope'?'Внутри кое-что очень важное':all?'Осталось ещё одно письмо':'Открывай по одной'}</p>
  {grid&&<><div className={'hearts '+(all?'complete':'')} aria-label={'Прочитано '+read.length+' из 9'}>{g.notes.map(o=><span className={read.includes(o.id)?'lit':''} key={o.id}><Icon kind="heart"/></span>)}</div><div className="grid">{g.notes.map((o,i)=><button key={o.id} disabled={stage==='openingEnvelope'} aria-label={'Записка '+o.number+', '+o.title} style={{'--angle':o.angle+'deg','--color':o.color,'--delay':(.65+i*.13)+'s'} as CSSProperties} className={'note '+(read.includes(o.id)?'seen':'')} onClick={e=>{trigger.current=e.currentTarget;N(i);R(prev=>prev.includes(o.id)?prev:[...prev,o.id])}}><span className="tape"/>{o.number}<sup><Icon kind="heart"/></sup></button>)}</div></>}
  <div className="envArea">{stage==='closedEnvelope'?<button className="envButton" aria-label="Открыть конверт" onClick={()=>{S('openingEnvelope');later(()=>S('notes'),2450)}}><Envelope open={false}/></button>:<Envelope open/>}{grid&&all&&<button className="secret" onClick={()=>{S('finalReveal');later(()=>S('finalLetter'),2100)}}>♥ <b>Самое главное</b></button>}</div>
